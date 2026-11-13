@@ -77,37 +77,6 @@ vim.g.python3_host_prog = python_path
 vim.g.python_host_prog = python_path
 vim.g.work_dir = os.getenv("WORK_DIR") or "/tmp"
 
-vim.keymap.set("n", "<leader>f", function()
-	require("formatting.utils.format")()
-end, { noremap = true })
-
-local cmdrepeat = utils and utils.cmd_repeat or function() end
-
--- Defer non-critical keymaps to after startup for faster load time
-vim.api.nvim_create_autocmd("VimEnter", {
-	once = true,
-	callback = function()
-		-- Tab management
-		vim.keymap.set("n", "tt", ":tabnew<cr>")
-		vim.keymap.set("n", "td", ":tabclose<cr>")
-		vim.keymap.set("n", "tk", function()
-			return cmdrepeat(":tabnext")
-		end)
-		vim.keymap.set("n", "tj", function()
-			return cmdrepeat(":tabprevious")
-		end)
-		vim.keymap.set("n", "th", ":tabfirst<cr>")
-		vim.keymap.set("n", "tl", ":tablast<cr>")
-
-		vim.keymap.set("n", "<leader>dd", vim.diagnostic.setloclist)
-
-		vim.keymap.set("n", "<leader>sn", function()
-			vim.opt.relativenumber = true
-			vim.opt.number = true
-		end)
-	end,
-})
-
 -- Start the picker subprocess before loading unrelated plugin configurations.
 if vim.fn.argc(-1) == 0 then
 	vim.g.startup_picker_early = true

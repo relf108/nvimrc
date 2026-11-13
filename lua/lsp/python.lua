@@ -17,4 +17,10 @@ lsp.enable("ruff", {
 })
 
 -- ty
-lsp.enable("ty")
+lsp.enable("ty", {
+	settings = {
+		ty = {
+			diagnosticMode = "workspace",
+		},
+	},
+})
