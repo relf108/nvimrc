@@ -9,11 +9,9 @@ Shared Neovim config. Plugins are installed and loaded by native [`vim.pack`](ht
 - Neovim 0.12+ (uses `vim.pack` and the `vim.lsp.config` / `vim.lsp.enable` API)
 - A [Nerd Font](https://www.nerdfonts.com/) installed and set in your terminal (icons, DB UI)
 - [ripgrep](https://github.com/BurntSushi/ripgrep) (for live grep)
-- Python 3 with packages from `requirements.txt`:
-  ```sh
-  pip install -r requirements.txt   # neovim, debugpy, ruff, ty
-  ```
-  Or with Nix: `nix develop` (drops you into a shell with everything set up).
+- Python editor tools from `flake.nix`: the Neovim Python provider, `debugpy`, Ruff and ty.
+  Run `nix develop ~/.config/nvim` before launching Neovim.
+  Without Nix, install these tools separately and make them available on `$PATH`.
 
 **Optional — formatter binaries.** `<leader>f` uses these per filetype; without them the filetype just falls back to LSP formatting (or nothing). Install only what you need:
 
@@ -31,7 +29,8 @@ Shared Neovim config. Plugins are installed and loaded by native [`vim.pack`](ht
 **Optional env vars:**
 
 - `WORK_DIR` — buffers under this path get the Python formatter override (default: `/tmp`)
-- `CONDA_PREFIX` — respected when resolving the Python host
+- `NVIM_PYTHON_HOST_PROG` — dedicated editor Python, set automatically by the flake
+- `VIRTUAL_ENV` / `CONDA_PREFIX` — respected when resolving the project Python interpreter
 
 ## Install
 
@@ -45,6 +44,54 @@ First launch installs the revisions in `nvim-pack-lock.json` automatically. LSP 
 Use `:lua vim.pack.update()` to review plugin updates. Write the generated buffer to apply them, then commit the updated lockfile.
 
 Run `:TSInstallMissing` after installation to install the configured Tree-sitter parsers. Parser maintenance does not run at startup. Run `:TSUpdate` after updating nvim-treesitter to keep installed parsers compatible.
+
+### Python environments with Nix
+
+The flake supports Apple Silicon Macs, plus aarch64 and x86_64 Linux (including NixOS). The pinned nixpkgs no longer supports Intel Macs. Enable Nix flakes on each machine and use the same `flake.lock` for the same package revisions.
+
+For editor tools only:
+
+```sh
+nix develop ~/.config/nvim
+nvim
+```
+
+Nix manages the editor's Python provider and debug adapter separately from project dependencies. Ruff and ty are also supplied by Nix. There is no editor venv or `requirements.txt`; change `flake.nix` to add editor tools.
+
+For a mutable project environment, run this from the project directory:
+
+```sh
+cd ~/code/my-project
+nix develop ~/.config/nvim#project
+uv pip install requests
+uv pip install pytest
+nvim
+```
+
+The project shell creates and activates `$PWD/.venv` on first entry. Set `defaultPythonVersion` in `flake.nix` to change the default (currently Python 3.13). Editor Python stays pinned separately to Python 3.14. Nix supplies uv as the package manager; pip is not installed in new venvs. Use `uv pip install`, `uv pip uninstall` and `uv pip list` to manage project packages. These commands run uv, not pip. Later entries reuse the venv without syncing or removing manually installed packages. Existing venvs are left unchanged, including any previously installed pip. Exit the shell to leave the environment.
+
+For automatic activation with direnv, add this `.envrc` in your project:
+
+```sh
+use flake "$HOME/.config/nvim#project"
+```
+
+To override Python for one project:
+
+```sh
+PYTHON_VERSION=3.12
+use flake "$HOME/.config/nvim#project-${PYTHON_VERSION//./}"
+```
+
+Run `direnv allow` after creating or editing `.envrc`. Nix supplies the selected interpreter; no `--impure` evaluation or uv-managed Python download is needed. Supported project versions are 3.11, 3.12, 3.13 and 3.14 (`#project-311` through `#project-314`). Add `.direnv/` and `.venv/` to the project's `.gitignore`.
+
+Changing the selected version does not replace an existing `.venv`. A version mismatch reports an error; move the old venv aside and recreate it with the selected shell. With nix-direnv caching, run `nix develop` with the selected shell explicitly to recreate a deleted venv, then `direnv reload`.
+
+Neovim's provider and debug adapter use `NVIM_PYTHON_HOST_PROG`, not the project's Python. Debug targets use the active virtualenv, active Conda environment, or current directory's `.venv`, in that order, before falling back to `python` on `$PATH`. An explicit `python` or `pythonPath` in a debug configuration takes precedence.
+
+These shells do not install Neovim itself or unrelated language servers. Existing project requirements and `pyproject.toml` files remain your responsibility. Avoid `uv sync` unless you intend to reconcile the project venv with a project's declared dependencies.
+
+If a Nix Python update leaves a venv unusable, move `.venv` aside and re-enter the project shell, then reinstall project dependencies. Do not share venv directories between macOS and Linux; recreate them on each machine.
 
 ### Plugin loading differences
 

@@ -72,7 +72,7 @@ if not utils_status then
 	utils = nil
 end
 
-local python_path = utils and utils.python_path() or "python"
+local python_path = utils and utils.nvim_python_path() or "python"
 vim.g.python3_host_prog = python_path
 vim.g.python_host_prog = python_path
 vim.g.work_dir = os.getenv("WORK_DIR") or "/tmp"

@@ -1,9 +1,0 @@
-# Neovim
-neovim
-
-# DAP
-debugpy
-
-# LSP
-ruff
-ty
