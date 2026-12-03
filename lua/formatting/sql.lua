@@ -1,45 +1,26 @@
-local job = require("plenary.job")
-local on_exit = require("formatting.utils.format_exit")
 local utils = require("utils")
 
-local added_ext = false
-local name = ""
-
-local function on_exit_override(_, return_val)
-	if added_ext then
-		os.rename(name, vim.g.formatting_buf_name)
-		added_ext = false
-		name = ""
-	end
-	on_exit(_, return_val)
-end
-
-return function()
-	if
-		not string.match(vim.g.formatting_buf_name, "%.sql")
-		and not string.match(vim.g.formatting_buf_name, "%.plsql")
-		and not string.match(vim.g.formatting_buf_name, "%.mysql")
-	then
-		name = vim.g.formatting_buf_name .. ".sql"
-		os.execute("cp " .. vim.g.formatting_buf_name .. " " .. name)
-		added_ext = true
-	end
-
-	if not added_ext then
-		name = vim.g.formatting_buf_name
-	end
-
-	local args = { "fix", name, "--dialect", "postgres", "-q" }
+return function(buf_name)
+	local has_extension = buf_name:match("%.sql$") or buf_name:match("%.plsql$") or buf_name:match("%.mysql$")
+	local name = has_extension and buf_name or buf_name .. ".sql"
+	local command = { "sqlfluff", "format", name, "--dialect", "postgres", "-q" }
 	if utils.file_exists("./pyproject.toml") then
-		table.insert(args, "--config")
-		table.insert(args, "./pyproject.toml")
+		vim.list_extend(command, { "--config", "./pyproject.toml" })
+	end
+	if has_extension then
+		return { command }
 	end
 
-	return {
-		job:new({
-			command = "sqlfluff",
-			args = args,
-			on_exit = on_exit_override,
-		}),
-	}
+	assert(vim.uv.fs_copyfile(buf_name, name, { excl = true }))
+	return { command }, function(success)
+		if success then
+			local renamed, err = vim.uv.fs_rename(name, buf_name)
+			if renamed then
+				return
+			end
+			vim.uv.fs_unlink(name)
+			error(err)
+		end
+		assert(vim.uv.fs_unlink(name))
+	end
 end

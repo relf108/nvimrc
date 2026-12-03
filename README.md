@@ -244,20 +244,11 @@ plugin/                  -- native runtime files, one per plugin or feature
 
 ## Adding or changing formatters
 
-Formatters live in `lua/formatting/` — one module per filetype. Each returns a function that builds a list of `plenary.job`s run in sequence against the saved file. Example (`lua/formatting/lua.lua`):
+Formatters live in `lua/formatting/`, with one module per filetype. Each returns a function that takes the absolute buffer path and builds a list of commands to run in sequence against the saved file. The Lua module returns a single command.
 
 ```lua
-local job = require("plenary.job")
-local on_exit = require("formatting.utils.format_exit")
-
-return function()
-	return {
-		job:new({
-			command = "stylua",
-			args = { vim.g.formatting_buf_name }, -- absolute path of current buffer
-			on_exit = on_exit,
-		}),
-	}
+return function(buf_name)
+	return { { "stylua", buf_name } }
 end
 ```
 
@@ -266,6 +257,6 @@ end
 1. Create `lua/formatting/<filetype>.lua` following the pattern above.
 2. Register it in the `format_overrides` table in `lua/formatting/utils/format.lua`, keyed by the buffer's `filetype`.
 
-**Swap the backend for an existing formatter:** edit the `command`/`args` in that filetype's module — e.g. replace `stylua` with `luaformatter` in `lua/formatting/lua.lua`. No other changes needed.
+**Swap the backend for an existing formatter.** Edit the command and its arguments in that filetype's module. For example, replace `stylua` with `luaformatter` in `lua/formatting/lua.lua`.
 
-Filetypes without an entry in `format_overrides` fall back to `vim.lsp.buf.format`.
+When an override is unavailable or fails, `<leader>f` uses `vim.lsp.buf.format` for the same buffer. Python uses Black followed by isort inside `WORK_DIR` and goes directly to LSP formatting elsewhere.

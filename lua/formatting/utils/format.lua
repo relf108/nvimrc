@@ -7,9 +7,6 @@ local yaml = require("formatting.yaml")
 local nix = require("formatting.nix")
 local xml = require("formatting.xml")
 local toml = require("formatting.toml")
-local utils = require("utils")
-
-vim.g.formatting_buf_name = ""
 
 local format_overrides = {
 	sql = sql,
@@ -27,44 +24,120 @@ local format_overrides = {
 	toml = toml,
 }
 
+local running = {}
+
+local function format_lsp(buf, failure)
+	if not vim.api.nvim_buf_is_loaded(buf) then
+		return
+	end
+	if failure then
+		vim.notify("Formatter override failed. Using LSP formatting.\n" .. failure, vim.log.levels.WARN)
+	end
+	local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+		vim.lsp.buf.format({ bufnr = buf, async = true })
+	end)
+	if not ok then
+		vim.notify("Failed to run LSP formatting.\n" .. err, vim.log.levels.WARN)
+	end
+end
+
+local function get_override(filetype, buf_name)
+	if filetype == "python" or filetype == "py" then
+		local work_dir = vim.g.work_dir
+		if work_dir and work_dir ~= "" and buf_name ~= "" then
+			if
+				vim.fs.relpath(work_dir, buf_name) or vim.fs.relpath(vim.fn.resolve(work_dir), vim.fn.resolve(buf_name))
+			then
+				return python
+			end
+		end
+	end
+	return format_overrides[filetype]
+end
+
 return function()
-	local success, buf_name = pcall(vim.api.nvim_buf_get_name, 0)
-	if not success then
-		vim.notify("Failed to get buffer name for formatting", vim.log.levels.ERROR)
+	local buf = vim.api.nvim_get_current_buf()
+	if running[buf] then
 		return
 	end
 
-	vim.g.formatting_buf_name = buf_name
-	local filetype = vim.bo.filetype
-
-	-- Set specific formatter for a directory
-	if vim.g.work_dir and string.find(vim.g.formatting_buf_name, vim.g.work_dir) then
-		format_overrides["python"] = python
-		format_overrides["py"] = python
+	local buf_name = vim.api.nvim_buf_get_name(buf)
+	local filetype = vim.bo[buf].filetype
+	local override = get_override(filetype, buf_name)
+	if not override or buf_name == "" or vim.bo[buf].buftype ~= "" then
+		format_lsp(buf)
+		return
 	end
 
-	if format_overrides[filetype] then
-		local save_success = pcall(vim.cmd, "silent! w!")
-		if not save_success then
-			vim.notify("Failed to save buffer before formatting", vim.log.levels.WARN)
-		end
+	running[buf] = true
+	local saved, save_err = pcall(vim.cmd, "silent write!")
+	if not saved then
+		running[buf] = nil
+		format_lsp(buf, save_err)
+		return
+	end
+	if not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_name(buf) ~= buf_name then
+		running[buf] = nil
+		return
+	end
 
-		local format_success, jobs = pcall(format_overrides[filetype])
-		if format_success and jobs then
-			for _, job in ipairs(jobs) do
-				local buf = utils.get_buf_by_name(vim.g.formatting_buf_name)
-				if buf and buf ~= 0 then
-					pcall(vim.api.nvim_set_option_value, "readonly", true, { buf = buf })
-					pcall(job.start, job)
-				end
+	local cwd = vim.fn.getcwd()
+	local prepared, commands, cleanup = pcall(override, buf_name)
+	if not prepared then
+		running[buf] = nil
+		format_lsp(buf, commands)
+		return
+	end
+
+	local readonly = vim.bo[buf].readonly
+	vim.bo[buf].readonly = true
+
+	local function finish(failure)
+		if cleanup then
+			local ok, err = pcall(cleanup, failure == nil)
+			if not ok then
+				failure = failure and (failure .. "\n" .. err) or err
 			end
-		else
-			vim.notify("Failed to run formatter for " .. filetype, vim.log.levels.ERROR)
 		end
-	else
-		local lsp_success = pcall(vim.lsp.buf.format, { async = true })
-		if not lsp_success then
-			vim.notify("Failed to run LSP formatting", vim.log.levels.WARN)
+		running[buf] = nil
+		if not vim.api.nvim_buf_is_valid(buf) then
+			return
+		end
+		vim.bo[buf].readonly = readonly
+		if not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_name(buf) ~= buf_name then
+			return
+		end
+		local checked, check_err = pcall(vim.cmd.checktime, { args = { tostring(buf) } })
+		if failure or not checked then
+			format_lsp(buf, failure or check_err)
+		else
+			vim.notify("Formatted " .. filetype .. " file.")
 		end
 	end
+
+	local function run(index)
+		local command = commands[index]
+		if not command then
+			finish()
+			return
+		end
+
+		local started, err = pcall(
+			vim.system,
+			command,
+			{ cwd = cwd },
+			vim.schedule_wrap(function(result)
+				if result.code ~= 0 or result.signal ~= 0 then
+					finish(("%s exited with code %d and signal %d."):format(command[1], result.code, result.signal))
+				else
+					run(index + 1)
+				end
+			end)
+		)
+		if not started then
+			finish(command[1] .. ": " .. err)
+		end
+	end
+
+	run(1)
 end
