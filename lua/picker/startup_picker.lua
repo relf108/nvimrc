@@ -2,7 +2,7 @@ local M = {}
 
 function M.open(load)
 	load()
-	return require("fzf_version_cache").call(require("fzf-lua").files, {
+	return require("picker.fzf_version_cache").call(require("fzf-lua").files, {
 		winopts = {
 			fullscreen = true,
 			on_create = function(args)
