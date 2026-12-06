@@ -14,6 +14,7 @@ local function load()
 	end)
 end
 
+-- Load before Neovim sources the Dart ftplugin, which starts dartls.
 vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
 	pattern = "*.dart",
 	once = true,
